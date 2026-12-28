@@ -1,7 +1,7 @@
 {
   "id": "AiDialogueMod",
   "apiVersion": 11,
-  "version": "0.1.0",
+  "version": "0.6.0",
   "assemblies": ["AiDialogueMod.dll"],
   "entry": "AiDialogueMod.ModEntry",
   "gameVersion": ">=0.55.0 <0.56.0"

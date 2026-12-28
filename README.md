@@ -109,6 +109,9 @@
 
 ## Установка
 
+Готовые сборки — в разделе [Releases](https://github.com/Dustowec/Kenshi-Roleplay-AI-Meitou/releases)
+(актуальная версия — **v0.6.0**, архив `Kenshi-Roleplay-AI-Meitou-v0.6.0.zip`).
+
 ### Что нужно
 
 - **Kenshi** с установленным движком **Meitou 0.55.x** (мод собран против API 11, Meitou 0.55.1).
@@ -116,7 +119,8 @@
 
 ### Шаги
 
-1. Скачайте готовую сборку (или соберите её сами, см. «Сборка из исходников»).
+1. Скачайте готовую сборку из [Releases](https://github.com/Dustowec/Kenshi-Roleplay-AI-Meitou/releases)
+   (или соберите её сами, см. «Сборка из исходников»).
 2. Скопируйте папку мода в `Kenshi/mods/AiDialogueMod/`. Внутри должны оказаться:
 
    ```
