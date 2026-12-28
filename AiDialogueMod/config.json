@@ -1,0 +1,28 @@
+{
+  "baseUrl": "http://127.0.0.1:8080",
+  "model": "local-model",
+  "temperature": 0.7,
+  "maxTokens": 512,
+  "maxSpeechChars": 280,
+  "summaryMaxTokens": 128,
+  "requestTimeoutSeconds": 180,
+  "summaryTimeoutSeconds": 120,
+  "disableThinking": true,
+  "reasoningEffort": "none",
+
+  "loreMaxCharsPerFile": 1500,
+  "loreMaxFilesPerTurn": 3,
+
+  "recentNotesCount": 5,
+  "recentWorldEventsCount": 5,
+  "maxWorldEvents": 30,
+  "maxNotesPerNpc": 10,
+  "summarizeMinPlayerTurns": 2,
+
+  "maxGiveItemCount": 2,
+  "maxRelationDelta": 5,
+  "maxFineAmount": 100000,
+  "maxBountyDelta": 10000,
+  "maxSentenceHours": 240,
+  "maxRecruitPrice": 100000
+}

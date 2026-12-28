@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Сборка: dotnet build -c Release
+    Нужен .NET 11 SDK (Meitou 0.55.1 работает на рантайме net11.0).
+    DLL Meitou берутся из установленной версии игры; путь можно переопределить:
+      dotnet build -c Release -p:MeitouDir="<папка с MeitouClient.dll и др.>"
+  -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>AiDialogueMod</AssemblyName>
+    <RootNamespace>AiDialogueMod</RootNamespace>
+    <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+    <MeitouDir Condition="'$(MeitouDir)' == ''">C:\Users\Alex\AppData\Local\Meitou\versions\0.55.1</MeitouDir>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Meitou 0.55.x несёт namespace Meitou.Modding внутри MeitouClient.dll -->
+    <Reference Include="MeitouClient">
+      <HintPath>$(MeitouDir)\MeitouClient.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Meitou.Simulation">
+      <HintPath>$(MeitouDir)\Meitou.Simulation.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Meitou.Core">
+      <HintPath>$(MeitouDir)\Meitou.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Meitou.Data">
+      <HintPath>$(MeitouDir)\Meitou.Data.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(MeitouDir)\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="config.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="Lore\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+</Project>
