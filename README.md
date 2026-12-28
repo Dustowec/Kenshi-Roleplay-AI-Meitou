@@ -110,11 +110,11 @@
 ## Установка
 
 Готовые сборки — в разделе [Releases](https://github.com/Dustowec/Kenshi-Roleplay-AI-Meitou/releases)
-(актуальная версия — **v0.6.0**, архив `Kenshi-Roleplay-AI-Meitou-v0.6.0.zip`).
+(актуальная версия — **v0.6.1**, архив `Kenshi-Roleplay-AI-Meitou-v0.6.1.zip`).
 
 ### Что нужно
 
-- **Kenshi** с установленным движком **Meitou 0.55.x** (мод собран против API 11, Meitou 0.55.1).
+- **Kenshi** с установленным движком **Meitou 0.55.x–0.56.x** (API 11, сборка проверена на 0.55.1 и 0.56.0).
 - Запущенный локальный LLM-сервер (см. раздел выше).
 
 ### Шаги
@@ -189,7 +189,7 @@
 
 ## Сборка из исходников
 
-Нужен **.NET 11 SDK**. Проект лежит в `AiDialogueMod/`, собирается против DLL Meitou 0.55.x:
+Нужен **.NET 11 SDK**. Проект лежит в `AiDialogueMod/`, собирается против DLL Meitou 0.55.x/0.56.x:
 
 ```powershell
 cd AiDialogueMod

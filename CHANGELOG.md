@@ -3,6 +3,18 @@
 Все заметные изменения проекта. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.6.1] — 2026-12-28
+
+### Исправлено
+
+- Совместимость с **Meitou 0.56.0**: мод не загружался (`not loaded: built for Meitou >=0.55.0 <0.56.0`),
+  из-за чего не работала клавиша **V**. Диапазон версий расширен до `>=0.55.0 <0.57.0`;
+  сборка перепроверена против DLL Meitou 0.56.0 (API 11 не изменился).
+
+### Изменено
+
+- Мод собран против Meitou 0.56.0 (совместим и с 0.55.x).
+
 ## [0.6.0] — 2026-12-28
 
 Первый публичный релиз мода **Kenshi Roleplay AI (Meitou)**.
@@ -28,9 +40,10 @@
 
 ### Известные особенности
 
-- Требуется движок **Meitou 0.55.x** (API 11, собрано против 0.55.1).
+- Требуется движок **Meitou 0.55.x–0.56.x** (API 11, собрано против 0.56.0).
 - Проверенный сетап: **RTX 3050 6 ГБ + 32 ГБ ОЗУ**, модель
   `Gemma4-26B-A4B-QAT-Q4_k_m.GGUF`, оболочка [Rust-LLM-Launcher](https://github.com/Dustowec/Rust-LLM-Launcher),
   пресет «Тяжелый люкс (MoE)».
 
+[0.6.1]: https://github.com/Dustowec/Kenshi-Roleplay-AI-Meitou/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Dustowec/Kenshi-Roleplay-AI-Meitou/releases/tag/v0.6.0
