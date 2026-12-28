@@ -110,7 +110,7 @@
 ## Установка
 
 Готовые сборки — в разделе [Releases](https://github.com/Dustowec/Kenshi-Roleplay-AI-Meitou/releases)
-(актуальная версия — **v0.6.1**, архив `Kenshi-Roleplay-AI-Meitou-v0.6.1.zip`).
+(актуальная версия — **v0.6.2**, архив `Kenshi-Roleplay-AI-Meitou-v0.6.2.zip`).
 
 ### Что нужно
 
