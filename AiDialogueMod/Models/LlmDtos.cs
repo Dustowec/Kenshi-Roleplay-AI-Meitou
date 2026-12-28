@@ -128,6 +128,18 @@ public sealed class LlmActionParams
     /// <c>null</c> — нет/не менять; пустая строка — снять условия.
     /// </summary>
     [JsonPropertyName("recruit_conditions")] public string? RecruitConditions { get; set; }
+
+    /// <summary>
+    /// Торговля: согласованная цена покупки предмета в котах (за всё количество <c>count</c>).
+    /// <c>0</c> — бесплатно/бартер; <c>null</c> — цена не называлась / берётся ранее согласованная.
+    /// </summary>
+    [JsonPropertyName("buy_price")] public int? BuyPrice { get; set; }
+
+    /// <summary>
+    /// Торговля: неденежные условия сделки (бартер, услуга, обещание), например «обменять на мешок риса».
+    /// <c>null</c> — нет/не менять; пустая строка — снять условия.
+    /// </summary>
+    [JsonPropertyName("buy_conditions")] public string? BuyConditions { get; set; }
 }
 
 /// <summary>

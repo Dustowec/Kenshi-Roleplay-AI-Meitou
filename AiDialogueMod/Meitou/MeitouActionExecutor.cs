@@ -177,6 +177,10 @@ public sealed class MeitouActionExecutor : IInGameActionExecutor
                 if (!Recruit(world, population, npcId, player, npc, action, notes)) ok = false;
                 break;
 
+            case ActionKind.BuyItem:
+                if (!BuyItem(world, population, npc, player, action, notes)) ok = false;
+                break;
+
             case ActionKind.IssueUniform:
                 if (!IssueUniform(population, npc, player, action, notes)) ok = false;
                 break;
@@ -189,7 +193,7 @@ public sealed class MeitouActionExecutor : IInGameActionExecutor
         return new ActionExecutionResult(ok, message);
     }
 
-    /// <summary>Передаёт предметы из инвентаря NPC в инвентарь игрока (с откатом, если места нет).</summary>
+    /// <summary>Передаёт предметы из инвентаря NPC в инвентарь игрока без оплаты (с откатом, если места нет).</summary>
     private static bool GiveItem(PopulationData? population, CharacterCold npc, CharacterCold player, ValidatedAction action, List<string> notes)
     {
         if (string.IsNullOrWhiteSpace(action.ItemId) || npc.Inventory is not { } npcInv || player.Inventory is not { } playerInv)
@@ -204,38 +208,108 @@ public sealed class MeitouActionExecutor : IInGameActionExecutor
             notes.Add($"у NPC нет предмета {action.ItemId}");
             return false;
         }
-        float quality = sample.Quality;
         string displayName = string.IsNullOrWhiteSpace(sample.Name) ? action.ItemId : sample.Name;
 
         int want = Math.Max(1, action.Count);
-        int removed = 0;
-        while (removed < want)
+        int moved = TransferItems(population, npcInv, playerInv, action.ItemId, want, out displayName);
+        if (moved == 0)
         {
-            ItemInstance? found = FindStack(npcInv, action.ItemId);
-            if (found is null || !npcInv.RemoveOne(found)) break;
-            removed++;
-        }
-        if (removed == 0)
-        {
-            notes.Add("не удалось взять предмет у NPC");
+            notes.Add("у игрока нет места для предмета");
             return false;
         }
 
-        ItemInstance? gift = population?.Items.Create(action.ItemId, removed, quality) ?? sample.WithQuantity(removed);
+        notes.Add($"выдано: {displayName} ×{moved}");
+        return true;
+    }
+
+    /// <summary>
+    /// Покупка предмета у NPC: проверяет наличие нужного количества в инвентаре NPC и достаточность
+    /// денег у игрока, переносит предметы (с откатом при нехватке места) и только после успешной
+    /// передачи списывает согласованную цену (<see cref="ValidatedAction.BuyPrice"/> за всё количество).
+    /// При любой неудаче деньги не списываются, предметы остаются у NPC.
+    /// </summary>
+    private static bool BuyItem(World world, PopulationData? population, CharacterCold npc, CharacterCold player, ValidatedAction action, List<string> notes)
+    {
+        if (string.IsNullOrWhiteSpace(action.ItemId) || npc.Inventory is not { } npcInv || player.Inventory is not { } playerInv)
+        {
+            notes.Add("предмет или инвентарь недоступен");
+            return false;
+        }
+
+        string itemId = action.ItemId;
+        ItemInstance? sample = FindStack(npcInv, itemId);
+        if (sample is null)
+        {
+            notes.Add($"у NPC нет предмета {itemId}");
+            return false;
+        }
+        string displayName = string.IsNullOrWhiteSpace(sample.Name) ? itemId : sample.Name;
+
+        int want = Math.Max(1, action.Count);
+        int stock = CountItem(npcInv, itemId);
+        if (stock < want)
+        {
+            notes.Add($"у NPC только {stock} шт. ({displayName}), а нужно {want} — сделка не состоялась, деньги не списаны");
+            return false;
+        }
+
+        int price = Math.Max(0, action.BuyPrice ?? 0);
+        long money = world.Player.Money;
+        if (price > 0 && money < price)
+        {
+            notes.Add($"не хватает денег: нужно {price} cats, у игрока {money} cats — сделка не состоялась, деньги не списаны");
+            return false;
+        }
+
+        int moved = TransferItems(population, npcInv, playerInv, itemId, want, out displayName);
+        if (moved == 0)
+        {
+            notes.Add("у игрока нет места для предмета — сделка не состоялась, деньги не списаны");
+            return false;
+        }
+
+        // Списание только после успешной передачи предмета (игровой поток один — сумма не изменилась).
+        if (price > 0) world.Player.Money = money - price;
+        notes.Add(price > 0
+            ? $"куплено: {displayName} ×{moved} за {price} cats"
+            : $"получено: {displayName} ×{moved} (бесплатно/бартер)");
+        return true;
+    }
+
+    /// <summary>
+    /// Переносит до <paramref name="want"/> штук предмета из инвентаря NPC игроку.
+    /// Возвращает число реально перенесённых штук (0 — не удалось; при нехватке места всё возвращается NPC).
+    /// </summary>
+    private static int TransferItems(PopulationData? population, Inventory npcInv, Inventory playerInv, string itemId, int want, out string displayName)
+    {
+        displayName = itemId;
+        ItemInstance? sample = FindStack(npcInv, itemId);
+        if (sample is null) return 0;
+
+        float quality = sample.Quality;
+        if (!string.IsNullOrWhiteSpace(sample.Name)) displayName = sample.Name;
+
+        int removed = 0;
+        while (removed < want)
+        {
+            ItemInstance? found = FindStack(npcInv, itemId);
+            if (found is null || !npcInv.RemoveOne(found)) break;
+            removed++;
+        }
+        if (removed == 0) return 0;
+
+        ItemInstance? gift = population?.Items.Create(itemId, removed, quality) ?? sample.WithQuantity(removed);
         if (gift is null || !playerInv.Add(gift))
         {
             // откат: возвращаем предметы NPC
             for (int i = 0; i < removed; i++)
             {
-                ItemInstance? back = population?.Items.Create(action.ItemId, 1, quality);
+                ItemInstance? back = population?.Items.Create(itemId, 1, quality);
                 if (back is null || !npcInv.Add(back)) break;
             }
-            notes.Add("у игрока нет места для предмета");
-            return false;
+            return 0;
         }
-
-        notes.Add($"выдано: {displayName} ×{removed}");
-        return true;
+        return removed;
     }
 
     private static ItemInstance? FindStack(Inventory inventory, string record)
@@ -246,6 +320,18 @@ public sealed class MeitouActionExecutor : IInGameActionExecutor
                 return item;
         }
         return null;
+    }
+
+    /// <summary>Суммарное количество предмета <paramref name="record"/> во всех стопках инвентаря.</summary>
+    private static int CountItem(Inventory inventory, string record)
+    {
+        int total = 0;
+        foreach (ItemInstance item in inventory.All())
+        {
+            if (string.Equals(item.Record, record, StringComparison.OrdinalIgnoreCase) && item.Quantity > 0)
+                total += item.Quantity;
+        }
+        return total;
     }
 
     /// <summary>Меняет отношение фракции NPC к игроку (через штатный путь игры, с уведомлениями о порогах).</summary>

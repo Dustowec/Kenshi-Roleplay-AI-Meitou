@@ -75,7 +75,16 @@ dotnet build -c Release
 `disableThinking` (`chat_template_kwargs.enable_thinking=false`), `reasoningEffort` (`"none"`),
 `loreMaxCharsPerFile` (1500), `loreMaxFilesPerTurn` (3), `recentNotesCount` (5), `recentWorldEventsCount` (5),
 `maxWorldEvents` (30), `maxNotesPerNpc` (10), `summarizeMinPlayerTurns` (2), `maxGiveItemCount` (2),
-`maxRelationDelta` (5), `maxFineAmount`, `maxBountyDelta`, `maxSentenceHours`, `maxRecruitPrice` (предел цены найма).
+`maxRelationDelta` (5), `maxFineAmount`, `maxBountyDelta`, `maxSentenceHours`, `maxRecruitPrice` (предел цены найма),
+`maxBuyItemCount` (5, количество предметов в одной сделке `buy_item`), `maxBuyPrice` (предел цены покупки предмета).
+
+### Торговля (buy_item / buy_price / buy_conditions)
+
+NPC может продать игроку предмет из своего белого списка (`AvailableItems`):
+
+- NPC называет цену или условия продажи, но сделка ещё не закрыта — `action:"none"` + `action_params.item_id` (какой предмет), `count`, `buy_price` (целое, цена в котах **за всё количество**; 0 — бесплатно/бартер) и/или `buy_conditions` (строка, например «обменять на 10 мешков риса»); мод запоминает их на сессию и подмешивает в каждый запрос system-напоминание «УСЛОВИЯ ПОКУПКИ ПРЕДМЕТА».
+- Игрок согласился и NPC передаёт предмет — `action:"buy_item"` + `item_id`, `count`, `buy_price` (повтор согласованной цены; если поле не заполнено, берётся запомненная ранее цена того же предмета; если не заполнен `item_id` — запомненный предмет).
+- Исполнение (`MeitouActionExecutor.BuyItem`): проверка наличия нужного количества в инвентаре NPC (`CountItem`) и достаточности денег (`world.Player.Money`), перенос предметов с откатом при нехватке места; списание цены — только после успешной передачи. При любой неудаче деньги не списываются, предметы остаются у NPC, а модели добавляется system-сообщение с результатом; условия сохраняются. Успешный `buy_item` сбрасывает условия.
 
 ### Условия найма (recruit_price / recruit_conditions)
 

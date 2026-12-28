@@ -44,6 +44,12 @@ public sealed class DialogueSessionController
     /// <summary>Неденежные условия вступления в отряд, выдвинутые NPC в текущем диалоге (null — нет).</summary>
     private string? _recruitTermsConditions;
 
+    /// <summary>Условия продажи предмета, обсуждаемые в текущем диалоге (item_id, количество, цена, бартер).</summary>
+    private string? _buyTermsItemId;
+    private int _buyTermsCount;
+    private int? _buyTermsPrice;
+    private string? _buyTermsConditions;
+
     public DialogueSessionController(
         ModConfig config,
         LlmClientService llm,
@@ -107,6 +113,7 @@ public sealed class DialogueSessionController
             _active = true;
             _recruitTermsPrice = null;
             _recruitTermsConditions = null;
+            ResetBuyTerms();
 
             _log($"[session] start npc={npc.NpcId} ({npc.Name}), notes={notes.Count}, events={events.Count}");
         }
@@ -191,8 +198,9 @@ public sealed class DialogueSessionController
                 }
             }
 
-            // Условия найма: запоминаем выдвинутые/изменённые условия и сбрасываем их после успешного рекрута.
+            // Условия найма и торговли: запоминаем выдвинутые/изменённые условия и сбрасываем после успешной сделки.
             UpdateRecruitTermsAfterTurn(reply, action, actionExecuted);
+            UpdateBuyTermsAfterTurn(reply, action, actionExecuted);
 
             // Новое глобальное событие пишется в world_events.json.
             if (newWorldEvent is not null)
@@ -265,6 +273,7 @@ public sealed class DialogueSessionController
             _messages.Clear();
             _recruitTermsPrice = null;
             _recruitTermsConditions = null;
+            ResetBuyTerms();
         }
         finally
         {
@@ -388,6 +397,31 @@ public sealed class DialogueSessionController
                 kind = ActionKind.Recruit;
                 break;
 
+            case "buy_item":
+            {
+                // Предмет: из ответа модели, иначе — ранее согласованный в этом диалоге.
+                string? requestedId = p?.ItemId?.Trim();
+                if (string.IsNullOrEmpty(requestedId) && !string.IsNullOrEmpty(_buyTermsItemId))
+                    requestedId = _buyTermsItemId;
+
+                if (string.IsNullOrEmpty(requestedId) || !npc.HasItem(requestedId))
+                {
+                    _log($"[action] buy_item отклонён: '{requestedId}' не в белом списке NPC {npc.NpcId}");
+                }
+                else
+                {
+                    int maxCount = Math.Max(1, _config.MaxBuyItemCount);
+                    bool sameItem = IsSameBuyItem(requestedId);
+                    int requested = p?.Count ?? (sameItem && _buyTermsCount > 0 ? _buyTermsCount : 1);
+                    int clamped = Math.Clamp(requested, 1, maxCount);
+                    if (clamped != requested) _log($"[action] buy_item count {requested} зажат до {clamped}");
+                    kind = ActionKind.BuyItem;
+                    itemId = requestedId;
+                    count = clamped;
+                }
+                break;
+            }
+
             case "issue_uniform":
                 // Проверяем, может ли NPC выдать униформу.
                 if (npc.NpcRank >= 3 && npc.NpcRank <= 5 && npc.IsUniformIssuer)
@@ -463,7 +497,28 @@ public sealed class DialogueSessionController
             }
         }
 
-        var action = new ValidatedAction(kind, itemId, count, relationDelta, actionText, fine, bounty, sentence, recruitPrice);
+        // Цена покупки: явная из ответа модели, иначе — ранее согласованная цена того же предмета, иначе 0 (бесплатно/бартер).
+        int? buyPrice = null;
+        if (kind == ActionKind.BuyItem)
+        {
+            int limit = Math.Max(0, _config.MaxBuyPrice);
+            if (p?.BuyPrice is { } requestedPrice)
+            {
+                int clampedPrice = Math.Clamp(requestedPrice, 0, limit);
+                if (clampedPrice != requestedPrice) _log($"[action] buy_price {requestedPrice} зажат до {clampedPrice}");
+                buyPrice = clampedPrice;
+            }
+            else if (IsSameBuyItem(itemId) && _buyTermsPrice is { } pendingPrice)
+            {
+                buyPrice = Math.Clamp(pendingPrice, 0, limit);
+            }
+            else
+            {
+                buyPrice = 0;
+            }
+        }
+
+        var action = new ValidatedAction(kind, itemId, count, relationDelta, actionText, fine, bounty, sentence, recruitPrice, buyPrice);
         return action.HasEffect ? action : ValidatedAction.None;
     }
 
@@ -532,14 +587,112 @@ public sealed class DialogueSessionController
         return ChatMessage.System(sb.ToString());
     }
 
-    /// <summary>Сообщения для запроса к LLM: история сессии + актуальное напоминание об условиях найма.</summary>
+    // ------------------------------------------------------------------ торговля (buy_item)
+
+    private bool IsSameBuyItem(string? itemId) =>
+        !string.IsNullOrEmpty(_buyTermsItemId) && !string.IsNullOrEmpty(itemId) &&
+        string.Equals(_buyTermsItemId, itemId, StringComparison.OrdinalIgnoreCase);
+
+    private void ResetBuyTerms()
+    {
+        _buyTermsItemId = null;
+        _buyTermsCount = 0;
+        _buyTermsPrice = null;
+        _buyTermsConditions = null;
+    }
+
+    /// <summary>
+    /// Обновляет запомненные условия продажи предмета по ответу модели:
+    /// <list type="bullet">
+    ///   <item>если <c>buy_item</c> выполнен — условия сбрасываются;</item>
+    ///   <item>если <c>buy_item</c> не выполнен (например, не хватило денег или места) — условия остаются в силе;</item>
+    ///   <item>при любом другом действии предмет + <c>buy_price</c>/<c>buy_conditions</c> запоминаются как обсуждаемая сделка.</item>
+    /// </list>
+    /// </summary>
+    private void UpdateBuyTermsAfterTurn(LlmReply reply, ValidatedAction action, bool actionExecuted)
+    {
+        LlmActionParams? p = reply.ActionParams;
+        int limit = Math.Max(0, _config.MaxBuyPrice);
+
+        if (action.Kind == ActionKind.BuyItem && actionExecuted)
+        {
+            if (_buyTermsItemId is not null || _buyTermsPrice is not null || _buyTermsConditions is not null)
+                _log($"[trade] сделка завершена, условия покупки сброшены (item={action.ItemId} ×{action.Count}, цена={(action.BuyPrice is { } paid ? paid.ToString() : "0")})");
+            ResetBuyTerms();
+            return;
+        }
+
+        if (action.Kind == ActionKind.BuyItem)
+        {
+            // Попытка не удалась (не хватает денег/места): согласованные условия остаются в силе.
+            if (!string.IsNullOrEmpty(action.ItemId))
+            {
+                _buyTermsItemId = action.ItemId;
+                _buyTermsCount = Math.Max(1, action.Count);
+            }
+            if (action.BuyPrice is { } price) _buyTermsPrice = Math.Clamp(price, 0, Math.Max(0, limit));
+        }
+        else
+        {
+            string? itemId = p?.ItemId?.Trim();
+            bool hasPrice = p?.BuyPrice is not null;
+            bool hasConditions = !string.IsNullOrWhiteSpace(p?.BuyConditions);
+            if (!string.IsNullOrWhiteSpace(itemId) && (hasPrice || hasConditions))
+            {
+                _buyTermsItemId = itemId;
+                int count = Math.Clamp(p?.Count ?? 1, 1, Math.Max(1, _config.MaxBuyItemCount));
+                _buyTermsCount = count;
+                if (p?.BuyPrice is { } requestedPrice)
+                {
+                    int clamped = Math.Clamp(requestedPrice, 0, Math.Max(0, limit));
+                    if (clamped != requestedPrice) _log($"[trade] buy_price {requestedPrice} зажат до {clamped}");
+                    _buyTermsPrice = clamped;
+                }
+            }
+        }
+
+        // Пустая строка/пробелы от модели обычно значат «условий нет», а не «снять ранее названные».
+        if (!string.IsNullOrWhiteSpace(p?.BuyConditions))
+        {
+            _buyTermsConditions = Truncate(p.BuyConditions.Trim(), 300);
+        }
+
+        if (_buyTermsItemId is not null || _buyTermsPrice is not null || _buyTermsConditions is not null)
+        {
+            _log($"[trade] условия покупки: item={_buyTermsItemId ?? "нет"} ×{_buyTermsCount}, цена={(_buyTermsPrice is { } bp ? bp.ToString() : "нет")}, условия={_buyTermsConditions ?? "нет"}");
+        }
+    }
+
+    /// <summary>Напоминание модели о названных, но ещё не закрытых условиях продажи предмета (или null).</summary>
+    private ChatMessage? BuildBuyTermsReminder()
+    {
+        if (string.IsNullOrEmpty(_buyTermsItemId) && _buyTermsPrice is null && string.IsNullOrWhiteSpace(_buyTermsConditions)) return null;
+
+        var sb = new StringBuilder();
+        sb.AppendLine("=== УСЛОВИЯ ПОКУПКИ ПРЕДМЕТА (названы тобой ранее; сделка ещё не завершена) ===");
+        if (!string.IsNullOrEmpty(_buyTermsItemId))
+            sb.AppendLine($"Предмет: {_buyTermsItemId}" + (_buyTermsCount > 0 ? $" ×{_buyTermsCount}" : string.Empty));
+        if (_buyTermsPrice is { } price)
+            sb.AppendLine(price > 0
+                ? $"Согласованная цена: {price} cats за всё количество (спишутся один раз при покупке)"
+                : "Цена: 0 cats (бесплатно или бартер)");
+        if (!string.IsNullOrWhiteSpace(_buyTermsConditions))
+            sb.AppendLine($"Условия/бартер: {_buyTermsConditions}");
+        sb.AppendLine("Пока игрок не согласился/не выполнил эти условия или ты не принял его предложение — action:\"none\". Когда игрок согласился и ты СЕЙЧАС передаёшь предмет — action:\"buy_item\" с item_id, count и buy_price (повтори согласованную цену; при новой цене/условиях укажи их в buy_price / buy_conditions).");
+        return ChatMessage.System(sb.ToString());
+    }
+
+    /// <summary>Сообщения для запроса к LLM: история сессии + напоминания об условиях найма и торговли.</summary>
     private List<ChatMessage> BuildRequestMessages()
     {
-        ChatMessage? reminder = BuildRecruitTermsReminder();
-        if (reminder is null) return [.. _messages];
-        var request = new List<ChatMessage>(_messages.Count + 1);
+        ChatMessage? recruitReminder = BuildRecruitTermsReminder();
+        ChatMessage? buyReminder = BuildBuyTermsReminder();
+        if (recruitReminder is null && buyReminder is null) return [.. _messages];
+
+        var request = new List<ChatMessage>(_messages.Count + 2);
         request.AddRange(_messages);
-        request.Add(reminder);
+        if (recruitReminder is not null) request.Add(recruitReminder);
+        if (buyReminder is not null) request.Add(buyReminder);
         return request;
     }
 
@@ -596,8 +749,8 @@ public sealed class DialogueSessionController
         sb.AppendLine();
         sb.AppendLine("Схема ответа:");
         sb.AppendLine("{");
-        sb.AppendLine("  \"action\": \"none | give_item | modify_relations | attack | arrest | recruit | issue_uniform\",");
-        sb.AppendLine("  \"action_params\": { \"item_id\": \"string | null\", \"count\": 1, \"relation_delta\": 0, \"fine_amount\": null, \"bounty_delta\": null, \"sentence_hours\": null, \"recruit_price\": null, \"recruit_conditions\": null },");
+        sb.AppendLine("  \"action\": \"none | give_item | buy_item | modify_relations | attack | arrest | recruit | issue_uniform\",");
+        sb.AppendLine("  \"action_params\": { \"item_id\": \"string | null\", \"count\": 1, \"relation_delta\": 0, \"fine_amount\": null, \"bounty_delta\": null, \"sentence_hours\": null, \"recruit_price\": null, \"recruit_conditions\": null, \"buy_price\": null, \"buy_conditions\": null },");
         sb.AppendLine("  \"need_lore\": [\"string\"],");
         sb.AppendLine("  \"new_world_event\": \"string | null\",");
         sb.AppendLine("  \"speech\": \"string | null\"");
@@ -609,7 +762,10 @@ public sealed class DialogueSessionController
         sb.AppendLine("- speech — только прямая речь NPC: 1–2 коротких предложения, не больше 25–30 слов (около 200 символов). Никаких описаний действий, мыслей, сцен, *звёздочек* и пересказа реплики игрока; не превращай ответ в рассказ или монолог.");
         sb.AppendLine("- Если для достоверного ответа не хватает знаний о мире, верни непустой need_lore со списком id из LORE INDEX ниже, speech=null, action=\"none\"; тебе пришлют тексты, и ты ответишь ещё раз.");
         sb.AppendLine("- Если знаний достаточно — need_lore=[] и заполни speech.");
-        sb.AppendLine("- action:\"give_item\" — только предмет из списка доступных предметов NPC (поле item_id строго как в списке), count от 1 до 2.");
+        sb.AppendLine("- action:\"give_item\" — NPC отдаёт предмет БЕСПЛАТНО (подарок/дар), только из списка доступных предметов NPC (поле item_id строго как в списке), count от 1 до 2. Для продажи за деньги give_item не используй — есть buy_item.");
+        sb.AppendLine("- action:\"buy_item\" — NPC продаёт игроку предмет из списка доступных предметов NPC и СЕЙЧАС передаёт его (сделка купли-продажи закрыта). Выбирай, только если игрок и NPC уже договорились о цене/условиях и игрок согласился (или условия нет). В action_params: item_id (строго из списка), count (сколько штук, от 1 до 5 и не больше, чем есть у NPC), buy_price (согласованная цена в котах ЗА ВСЁ количество: целое число; 0 или null — бесплатно или бартер). Деньги проверяет и списывает игра, предмет берётся из инвентаря NPC; если у игрока не хватит денег или места в инвентаре — сделка не состоится, деньги не спишутся. Если NPC согласился словами — обязательно action:\"buy_item\", не обещай продажу в speech без этого action.");
+        sb.AppendLine("- Если NPC назначает цену или условия продажи, но сделка ещё НЕ закрыта (игрок ещё не согласился, торгуется, не заплатил) — action:\"none\", а параметры передай в action_params: item_id (какой предмет), count (сколько штук), buy_price (целое число больше 0 — цена в котах за всё количество; 0 или null — не называть/не менять) и/или buy_conditions (короткая строка: неденежные условия/бартер, например \"обменять на 10 мешков риса\"; null или пустая строка — не менять). Цену и наличие предметов не выдумывай: бери предмет только из списка доступных предметов NPC, цену назначай разумную для этого мира и предмета.");
+        sb.AppendLine("- Примеры покупки: NPC: «Клинок стоит 800 кошек» → action:\"none\", item_id:<id>, count:1, buy_price:800. Игрок: «Беру» → action:\"buy_item\", item_id:<id>, count:1, buy_price:800. Игрок: «Даю 500» → action:\"none\", item_id:<id>, count:1, buy_price:500 (новая цена); если NPC согласился на 500 → action:\"buy_item\", buy_price:500. NPC: «Обменяю на 10 мешков риса» → action:\"none\", item_id:<id>, count:1, buy_price:0, buy_conditions:\"обменять на 10 мешков риса\". Игрок: «Согласен» → action:\"buy_item\", item_id:<id>, count:1, buy_price:0.");
         sb.AppendLine("- action:\"modify_relations\" — изменить отношение фракции NPC к игроку на relation_delta от -5 до 5.");
         sb.AppendLine("- action:\"attack\" — NPC нападает на игрока (сработает после закрытия диалога). Если игрок прямо и серьёзно оскорбляет, угрожает, провоцирует на драку и это в характере NPC/фракции — выбери action:\"attack\"; speech при этом — короткая угроза или боевой выпад, но не длинный монолог.");
         sb.AppendLine("- action:\"arrest\" — NPC приказывает схватить игрока (в своём городе) или нападает, чтобы арестовать; вместе с ним задай fine_amount (штраф в котах) и/или sentence_hours (срок заключения в часах), например штраф 500 и 8 часов.");
@@ -621,7 +777,7 @@ public sealed class DialogueSessionController
         sb.AppendLine("- action_params.bounty_delta — изменение награды за голову у фракции NPC: плюс — назначить/увеличить розыск, минус — снизить или снять; null или 0 — не менять.");
         sb.AppendLine("- action_params.sentence_hours — срок заключения в часах: положительный — назначить/изменить; null или 0 — не менять (по умолчанию всегда null); 0 разрешён только вместе с action:\"modify_relations\" или action:\"arrest\" для явного снятия срока.");
         sb.AppendLine("- Если игрок уговаривает охрану отпустить или снизить срок: при успехе — action:\"modify_relations\" с relation_delta, bounty_delta (отрицательный) и sentence_hours=0 (только если реально снят срок); при провале — action:\"arrest\" с штрафом/сроком (можно больше прежнего).");
-        sb.AppendLine("- action:\"none\" — просто ответ; вместе с ним можно передать fine_amount, bounty_delta и/или условия найма recruit_price / recruit_conditions (sentence_hours=0 не указывай).");
+        sb.AppendLine("- action:\"none\" — просто ответ; вместе с ним можно передать fine_amount, bounty_delta и/или условия найма recruit_price / recruit_conditions, условия продажи item_id / count / buy_price / buy_conditions (sentence_hours=0 не указывай).");
         sb.AppendLine("- new_world_event — короткое описание важного события для всего мира, только если оно реально произошло; иначе null.");
         sb.AppendLine("- Никогда не выдумывай предметы, факты и события, которых нет в контексте.");
         sb.AppendLine();
@@ -679,7 +835,7 @@ public sealed class DialogueSessionController
         sb.AppendLine("Оценивай игрока по расе, полу, фракции и экипировке (броня, одежда, оружие) — от этого зависит тон, отношение и выбор действий.");
 
         sb.AppendLine();
-        sb.AppendLine("Доступные для выдачи предметы (item_id — имя, количество):");
+        sb.AppendLine("Доступные предметы NPC (можно выдать в подарок или продать; item_id — имя, количество):");
         if (npc.AvailableItems.Count == 0)
         {
             sb.AppendLine("- (нет)");

@@ -100,6 +100,12 @@ public sealed class ModConfig
     /// <summary>Предел цены найма в котах (<c>recruit_price</c>).</summary>
     public int MaxRecruitPrice { get; set; } = 100000;
 
+    /// <summary>Верхняя граница количества предметов в одной сделке <c>buy_item</c>.</summary>
+    public int MaxBuyItemCount { get; set; } = 5;
+
+    /// <summary>Предел цены покупки предмета в котах (<c>buy_price</c>).</summary>
+    public int MaxBuyPrice { get; set; } = 100000;
+
     /// <summary>Полный URL <c>/v1/chat/completions</c>, вычисленный из <see cref="BaseUrl"/>.</summary>
     [JsonIgnore]
     public string ChatCompletionsUrl
@@ -168,6 +174,8 @@ public sealed class ModConfig
         MaxBountyDelta = Math.Clamp(MaxBountyDelta, 1, 1_000_000);
         MaxSentenceHours = Math.Clamp(MaxSentenceHours, 1, 8760);
         MaxRecruitPrice = Math.Clamp(MaxRecruitPrice, 0, 10_000_000);
+        MaxBuyItemCount = Math.Clamp(MaxBuyItemCount, 1, 50);
+        MaxBuyPrice = Math.Clamp(MaxBuyPrice, 0, 10_000_000);
         ReasoningEffort ??= string.Empty;
         return this;
     }

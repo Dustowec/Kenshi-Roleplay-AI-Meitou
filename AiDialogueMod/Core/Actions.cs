@@ -15,6 +15,9 @@ public enum ActionKind
 
     /// <summary>Выдача стартовой униформы при вступлении во фракцию.</summary>
     IssueUniform,
+
+    /// <summary>NPC продаёт предмет из своего инвентаря игроку за согласованную цену (сделка купли-продажи).</summary>
+    BuyItem,
 }
 
 /// <summary>
@@ -24,7 +27,8 @@ public enum ActionKind
 /// <see cref="FineAmount"/> — штраф в котах с отряда игрока (null — не трогать);
 /// <see cref="BountyDelta"/> — изменение награды за голову у фракции NPC (null — не менять);
 /// <see cref="SentenceHours"/> — срок заключения в часах (null — не менять, 0 — снять срок);
-/// <see cref="RecruitPrice"/> — согласованная цена найма в котах (только для <see cref="ActionKind.Recruit"/>; null или 0 — бесплатно).
+/// <see cref="RecruitPrice"/> — согласованная цена найма в котах (только для <see cref="ActionKind.Recruit"/>; null или 0 — бесплатно);
+/// <see cref="BuyPrice"/> — согласованная цена покупки в котах за всё количество предметов (только для <see cref="ActionKind.BuyItem"/>; null или 0 — бесплатно/бартер).
 /// </para>
 /// </summary>
 public sealed record ValidatedAction(
@@ -36,7 +40,8 @@ public sealed record ValidatedAction(
     int? FineAmount = null,
     int? BountyDelta = null,
     int? SentenceHours = null,
-    int? RecruitPrice = null)
+    int? RecruitPrice = null,
+    int? BuyPrice = null)
 {
     public static readonly ValidatedAction None = new(ActionKind.None);
 

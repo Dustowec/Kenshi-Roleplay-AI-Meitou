@@ -24,5 +24,7 @@
   "maxFineAmount": 100000,
   "maxBountyDelta": 10000,
   "maxSentenceHours": 240,
-  "maxRecruitPrice": 100000
+  "maxRecruitPrice": 100000,
+  "maxBuyItemCount": 5,
+  "maxBuyPrice": 100000
 }

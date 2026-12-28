@@ -3,6 +3,21 @@
 Все заметные изменения проекта. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [SemVer](https://semver.org/lang/ru/).
 
+## [0.6.3] — 2026-12-29
+
+### Добавлено
+
+- **Покупка предметов через диалог (`buy_item`)** — по аналогии с наймом:
+  - NPC называет цену/условия продажи — `action:"none"` + `item_id`, `count`, `buy_price` (цена в котах за всё количество) и/или `buy_conditions` (бартер/неденежные условия); мод запоминает условия на сессию и подмешивает в запрос system-напоминание «УСЛОВИЯ ПОКУПКИ ПРЕДМЕТА»;
+  - игрок согласился и NPC передаёт предмет — `action:"buy_item"` + `item_id`, `count`, `buy_price`;
+  - валидация: предмет только из белого списка NPC, `count` в [1, `maxBuyItemCount` (5)], `buy_price` в [0, `maxBuyPrice` (100000)];
+  - исполнение: проверка наличия нужного количества у NPC и денег у игрока, перенос предметов с откатом при нехватке места, списание цены только после успешной передачи; при неудаче деньги не списываются, условия сохраняются (модель получает результат действия).
+- Новые настройки `config.json`: `maxBuyItemCount` (5), `maxBuyPrice` (100000).
+
+### Изменено
+
+- `give_item` теперь в промпте явно описан как бесплатный подарок; для продажи — `buy_item`.
+
 ## [0.6.2] — 2026-12-29
 
 ### Исправлено
@@ -58,6 +73,7 @@
   `Gemma4-26B-A4B-QAT-Q4_k_m.GGUF`, оболочка [Rust-LLM-Launcher](https://github.com/Dustowec/Rust-LLM-Launcher),
   пресет «Тяжелый люкс (MoE)».
 
+[0.6.3]: https://github.com/Dustowec/Kenshi-Roleplay-AI-Meitou/releases/tag/v0.6.3
 [0.6.2]: https://github.com/Dustowec/Kenshi-Roleplay-AI-Meitou/releases/tag/v0.6.2
 [0.6.1]: https://github.com/Dustowec/Kenshi-Roleplay-AI-Meitou/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Dustowec/Kenshi-Roleplay-AI-Meitou/releases/tag/v0.6.0
